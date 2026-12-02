@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>小车红外热图</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font: 16px/1.5 system-ui, "Microsoft YaHei UI", sans-serif;
+      color: #edf3fa;
+      background: #0b1117;
+      --muted: #9daec0;
+      --border: #263543;
+      --surface: #131d27;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 1100px; margin: 0 auto; padding: 48px 28px; }
+    header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 18px; margin-bottom: 26px; }
+    h1 { font-size: clamp(1.7rem, 4vw, 2.2rem); line-height: 1.2; margin: 0 0 7px; }
+    p { margin: 0; }
+    .metadata, .caption, dt, .unit { color: var(--muted); font-size: .9rem; }
+    .status { display: flex; gap: 9px; align-items: center; width: max-content; padding: 7px 12px; border: 1px solid var(--border); border-radius: 100px; background: var(--surface); color: #d0d9e4; font-size: .88rem; }
+    .status::before { content: ""; display: block; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+    .status[data-state="live"] { color: #87e7bf; }
+    .status[data-state="stale"], .status[data-state="offline"] { color: #ffd18a; }
+    .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+    .save { min-height: 40px; padding: 7px 14px; color: #10221d; background: #87e7bf; border: 1px solid transparent; border-radius: 9px; font: 600 .9rem/1.4 system-ui, "Microsoft YaHei UI", sans-serif; cursor: pointer; }
+    .save:hover:not(:disabled) { background: #a5f1d2; }
+    .save:focus-visible { outline: 2px solid #edf3fa; outline-offset: 3px; }
+    .save:disabled { color: var(--muted); background: var(--surface); border-color: var(--border); cursor: default; }
+    .save-error { color: #ffd18a; font-size: .9rem; }
+    .save-error:not(:empty) { margin: -12px 0 16px; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(190px, 228px); gap: 18px; align-items: stretch; }
+    .panel { border: 1px solid var(--border); border-radius: 17px; background: var(--surface); padding: 16px; min-width: 0; }
+    .viewer { margin: 0; }
+    .stage { aspect-ratio: 4/3; border-radius: 9px; border: 1px solid #202d3a; overflow: hidden; display: grid; place-items: center; background: #0c141d; }
+    .stage > * { grid-area: 1/1; }
+    .stage p { max-width: 90%; text-align: center; color: var(--muted); }
+    canvas { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+    figcaption { padding: 12px 2px 0; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 14px; }
+    aside h2 { font-size: 1rem; margin: 1px 0 18px; }
+    .legend { display: flex; gap: 14px; min-height: 132px; }
+    .ramp { width: 17px; flex: none; border-radius: 6px; border: 1px solid #ffffff26; background: #172330; }
+    .ticks { display: flex; flex-direction: column; justify-content: space-between; font: .9rem/1.2 ui-monospace, Consolas, monospace; color: #dce6f1; }
+    dl { margin: 23px 0 0; }
+    dl > div { padding: 13px 0; border-top: 1px solid var(--border); }
+    dl > div:last-child { padding-bottom: 1px; }
+    dd { margin: 3px 0 0; font: 1.28rem/1.35 ui-monospace, Consolas, monospace; }
+    @media (max-width: 640px) {
+      main { padding: 25px 14px; }
+      header { margin-bottom: 16px; }
+      .layout { grid-template-columns: 1fr; gap: 12px; }
+      .panel { padding: 12px; }
+      .legend { min-height: 105px; }
+      dl { display: flex; gap: 14px; }
+      dl > div { flex: 1; }
+      dd { font-size: 1rem; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>小车红外热图</h1>
+        <p class="metadata">MLX90640 · 32 × 24 像素</p>
+      </div>
+      <div class="actions">
+        <p class="status" id="status" data-state="waiting" role="status">等待采集</p>
+        <button class="save" id="save" type="button" disabled>保存图像</button>
+      </div>
+    </header>
+    <p class="save-error" id="save-error" role="alert"></p>
+    <div class="layout">
+      <figure class="viewer panel">
+        <div class="stage">
+          <p id="placeholder">等待采集第一帧</p>
+          <canvas id="thermal" width="32" height="24" role="img" aria-label="红外温度热图" hidden></canvas>
+        </div>
+        <figcaption class="caption">
+          <span>约每 2 秒更新</span>
+          <span id="age">距上次更新 —</span>
+        </figcaption>
+      </figure>
+      <aside class="panel" aria-label="本帧温标和温度范围">
+        <h2>温标 <span class="unit">°C</span></h2>
+        <div class="legend">
+          <div class="ramp" id="ramp" aria-hidden="true"></div>
+          <div class="ticks"><span id="top">—</span><span id="middle">—</span><span id="bottom">—</span></div>
+        </div>
+        <dl>
+          <div><dt>本帧最高</dt><dd id="max">—</dd></div>
+          <div><dt>本帧最低</dt><dd id="min">—</dd></div>
+        </dl>
+      </aside>
+    </div>
+  </main>
+  <script>
+    const byId = (id) => document.getElementById(id);
+    const canvas = byId('thermal');
+    const context = canvas.getContext('2d', { alpha: false });
+    const bitmap = context.createImageData(canvas.width, canvas.height);
+    const status = byId('status');
+    const placeholder = byId('placeholder');
+    const age = byId('age');
+    const saveButton = byId('save');
+    const saveError = byId('save-error');
+    const palette = [
+      [9, 7, 24], [45, 17, 89], [110, 27, 110], [175, 48, 92],
+      [225, 94, 52], [251, 161, 31], [252, 229, 111], [252, 255, 211]
+    ];
+    const cssColor = (rgb) => `rgb(${rgb.join(',')})`;
+    const colors = palette.map(cssColor);
+    const ramp = `linear-gradient(to top, ${colors.join(', ')})`;
+    const uniformColor = cssColor([200, 71, 72]);
+    const pollInterval = 2000;
+    let displayedFrame = null;
+    let frameTime = null;
+    let fetching = false;
+
+    function setStatus(state, message) {
+      status.dataset.state = state;
+      if (status.textContent !== message) status.textContent = message;
+    }
+
+    function showAge() {
+      if (frameTime !== null) {
+        const seconds = Math.max(0, (performance.now() - frameTime) / 1000);
+        age.textContent = `距上次更新 ${seconds.toFixed(1)} 秒`;
+        if (seconds >= 5 && status.dataset.state === 'live') {
+          setStatus('stale', '画面已过期');
+        }
+      }
+    }
+
+    function temperatureTicks({ min_c, max_c }) {
+      return [max_c, (min_c + max_c) / 2, min_c].map((value) => value.toFixed(2));
+    }
+
+    function render(frame) {
+      if (frame.width !== canvas.width || frame.height !== canvas.height ||
+          frame.pixels.length !== canvas.width * canvas.height) {
+        throw new Error('Invalid frame size');
+      }
+      const span = frame.max_c - frame.min_c;
+      frame.pixels.forEach((value, i) => {
+        const ratio = span > 0 ? (value - frame.min_c) / span : 0.5;
+        const position = Math.max(0, Math.min(1, ratio)) * (palette.length - 1);
+        const lower = Math.floor(position);
+        const upper = Math.min(lower + 1, palette.length - 1);
+        for (let channel = 0; channel < 3; channel++) {
+          bitmap.data[4 * i + channel] = palette[lower][channel] +
+            (palette[upper][channel] - palette[lower][channel]) * (position - lower);
+        }
+        bitmap.data[4 * i + 3] = 255;
+      });
+      context.putImageData(bitmap, 0, 0);
+      canvas.hidden = false;
+      placeholder.hidden = true;
+      const [high, mid, low] = temperatureTicks(frame);
+      byId('ramp').style.background = span > 0 ? ramp : uniformColor;
+      byId('top').textContent = high;
+      byId('middle').textContent = mid;
+      byId('bottom').textContent = low;
+      byId('max').textContent = `${high} °C`;
+      byId('min').textContent = `${low} °C`;
+      displayedFrame = frame;
+      frameTime = performance.now() - frame.age_ms;
+      saveButton.disabled = false;
+    }
+
+    function snapshotFilename(date) {
+      const pad = (number, length = 2) => String(number).padStart(length, '0');
+      const day = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}`;
+      const time = `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+      return `thermal-${day}-${time}-${pad(date.getMilliseconds(), 3)}.png`;
+    }
+
+    function saveSnapshot() {
+      if (!displayedFrame) return;
+      const filename = snapshotFilename(new Date());
+      saveError.textContent = '';
+      showAge();
+
+      // Draw the displayed pixels and scale into a separate canvas before encoding.
+      const snapshot = document.createElement('canvas');
+      const scale = 24;
+      const padding = 24;
+      const imageTop = 64;
+      const imageWidth = canvas.width * scale;
+      const imageHeight = canvas.height * scale;
+      const legendLeft = imageWidth + 2 * padding;
+      snapshot.width = imageWidth + 192;
+      snapshot.height = imageTop + imageHeight + padding;
+      const output = snapshot.getContext('2d', { alpha: false });
+      output.fillStyle = '#131d27';
+      output.fillRect(0, 0, snapshot.width, snapshot.height);
+      output.imageSmoothingEnabled = false;
+      output.drawImage(canvas, padding, imageTop, imageWidth, imageHeight);
+
+      output.fillStyle = '#edf3fa';
+      output.font = '600 24px system-ui, "Microsoft YaHei UI", sans-serif';
+      output.textBaseline = 'middle';
+      output.fillText('小车红外热图', padding, 34);
+      output.font = '600 16px system-ui, "Microsoft YaHei UI", sans-serif';
+      output.fillText('温标 °C', legendLeft, imageTop + 12);
+      if (status.dataset.state !== 'live') {
+        output.fillStyle = '#ffd18a';
+        output.textAlign = 'right';
+        output.fillText('画面已过期', snapshot.width - padding, 34);
+        output.textAlign = 'left';
+      }
+
+      const barTop = imageTop + 52;
+      const barBottom = barTop + 296;
+      const gradient = output.createLinearGradient(0, barBottom, 0, barTop);
+      colors.forEach((color, index) => gradient.addColorStop(index / (colors.length - 1), color));
+      const { min_c, max_c } = displayedFrame;
+      output.fillStyle = max_c > min_c ? gradient : uniformColor;
+      output.fillRect(legendLeft, barTop, 18, barBottom - barTop);
+      output.fillStyle = '#edf3fa';
+      output.font = '16px ui-monospace, Consolas, monospace';
+      temperatureTicks(displayedFrame).forEach((value, index) => {
+        const y = barTop + (barBottom - barTop) * index / 2;
+        output.fillText(value, legendLeft + 28, y);
+      });
+
+      snapshot.toBlob((blob) => {
+        if (!blob) {
+          saveError.textContent = '图像保存失败，请重试。';
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }, 'image/png');
+    }
+
+    function showOffline() {
+      setStatus('offline', frameTime === null ? '连接断开' : '连接断开 · 画面已过期');
+      placeholder.textContent = '等待连接恢复';
+    }
+
+    async function refresh() {
+      if (fetching) return;
+      fetching = true;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 1700);
+      try {
+        const response = await fetch('/api/frame', { cache: 'no-store', signal: controller.signal });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        if (data.frame) {
+          render(data.frame);
+          if (data.stale) {
+            setStatus('stale', '画面已过期');
+          } else {
+            setStatus('live', '实时');
+          }
+        } else if (frameTime === null) {
+          setStatus('waiting', '等待采集');
+          placeholder.textContent = data.read_failed ? '传感器读取失败，正在重试' : '等待采集第一帧';
+        } else {
+          setStatus('stale', '画面已过期');
+        }
+      } catch {
+        showOffline();
+      } finally {
+        clearTimeout(timeout);
+        fetching = false;
+        showAge();
+      }
+    }
+
+    saveButton.addEventListener('click', saveSnapshot);
+    window.addEventListener('offline', showOffline);
+    window.addEventListener('online', refresh);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) refresh();
+    });
+    refresh();
+    setInterval(refresh, pollInterval);
+    setInterval(showAge, 250);
+  </script>
+</body>
+</html>

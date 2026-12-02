@@ -1,0 +1,20 @@
+# Compiled readers and ROS 2 build outputs
+/thermal-preview/mlx_read
+/thermal-preview/mlx_read.exe
+*.o
+build/
+install/
+log/
+
+# Python caches and service state
+__pycache__/
+*.py[cod]
+*.log
+*.pid
+
+# Generated snapshots, recordings and deployment archives
+thermal-*.png
+thermal_run/
+*.db3
+*.mcap
+*.tar.gz

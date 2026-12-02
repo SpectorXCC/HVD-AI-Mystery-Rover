@@ -1,0 +1,10 @@
+# Modified for the RDK X5 port.
+mlx90640_node:
+  ros__parameters:
+    camera:
+      i2c_address: 51  # 0x33
+      emissivity: 0.95
+      ambient_temperature: 23.0  # Reflected apparent temperature, in Celsius.
+      frame_id: thermal_camera
+      view_min_c: 15.0
+      view_max_c: 45.0

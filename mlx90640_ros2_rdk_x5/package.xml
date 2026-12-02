@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<!-- Modified for the RDK X5 port. -->
+<package format="3">
+  <name>mlx90640</name>
+  <version>0.0.2</version>
+  <description>MLX90640 thermal image driver for ROS 2 on the RDK X5</description>
+  <maintainer email="necohaos42@gmail.com">dev</maintainer>
+  <license>Apache-2.0</license>
+  <url type="repository">https://github.com/neochaos42/mlx90640_ros</url>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>rclcpp</depend>
+  <depend>sensor_msgs</depend>
+  <depend>std_msgs</depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
